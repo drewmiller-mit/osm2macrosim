@@ -22,6 +22,7 @@ import './App.css'
 
 const queryClient = new QueryClient()
 const MIN_INSPECT_ZOOM = 11
+const DEFAULT_SNAP_BBOX_BUFFER_DEG = 0.0036
 
 const DEFAULT_FORM = {
   interstate: '',
@@ -613,7 +614,7 @@ function Dashboard() {
         target,
         latlng: coord,
         interstate: formValues.interstate || '',
-        buffer: Number(formValues.bbox_buffer_ft || 0.05),
+        buffer: DEFAULT_SNAP_BBOX_BUFFER_DEG,
         source: 'point'
       })
     } catch (error) {

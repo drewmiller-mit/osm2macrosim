@@ -19,7 +19,7 @@ import overpy
 
 from segment_extractor.geometry import snap_point_to_lines
 from segment_extractor.graph import ways_by_ids_to_gdf
-from segment_extractor.io import overpass_query_snapping_bbox
+from segment_extractor.io import make_overpass_api, overpass_query_snapping_bbox
 from segment_extractor.pipeline import run_pipeline
 from segment_extractor.validation_utils import (
     generate_validation_kml,
@@ -108,7 +108,7 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail="Invalid bounding box.")
         if (north - south) > 1.0 or (east - west) > 1.0:
             raise HTTPException(status_code=400, detail="Bounding box too large; zoom in further.")
-        api = overpy.Overpass()
+        api = make_overpass_api()
         filters = '["highway"]'
         if ref_regex:
             filters += f'["ref"~"{ref_regex}"]'

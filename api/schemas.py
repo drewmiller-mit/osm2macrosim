@@ -89,7 +89,7 @@ class SnapRequest(BaseModel):
     lat: float
     lon: float
     bbox_buffer_deg: float = Field(
-        0.05,
+        0.0036,
         description="Bounding-box buffer (degrees) used when fetching nearby geometry.",
     )
 

@@ -108,8 +108,18 @@ From the repo root:
 
 ```bash
 source .venv/bin/activate
+export OVERPASS_USER_AGENT="osm2macrosim/0.1 (your-email@example.com)"
 uvicorn api.main:app --reload
 ```
+
+Optional Overpass configuration:
+
+- `OVERPASS_USER_AGENT`
+  Required in practice for public Overpass instances. Set this to a stable identifier with contact info.
+- `OVERPASS_URL`
+  Defaults to `https://overpass-api.de/api/interpreter`. Override this if you want to use another public instance or your own server.
+- `OVERPASS_MIN_INTERVAL_SEC`
+  Defaults to `1.0`. This repo now serializes Overpass requests and waits at least this long between them.
 
 The API will be available at:
 
@@ -216,6 +226,9 @@ The `pems/pems_utils.py` module contains helper functions for PeMS data preparat
 - Retry the request.
 - Use a shorter corridor.
 - Zoom further in before using OSM inspection in the UI.
+- Set `OVERPASS_USER_AGENT` before starting the API. Public Overpass servers now reject anonymous script traffic more aggressively.
+- Avoid launching multiple jobs at once against the public endpoint. This backend serializes Overpass calls, but queued jobs can still take longer.
+- If the public instance keeps rejecting requests, point `OVERPASS_URL` at another allowed instance or your own Overpass deployment.
 
 ### Files are not where you expect
 

@@ -3,10 +3,103 @@ Network/Overpass access utilities.
 """
 from __future__ import annotations
 
+import os
+import threading
 import time
 from typing import Callable, List
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 import overpy
+
+OVERPASS_URL = os.getenv("OVERPASS_URL", "https://overpass-api.de/api/interpreter")
+OVERPASS_USER_AGENT = os.getenv(
+    "OVERPASS_USER_AGENT",
+    "osm2macrosim/0.1 (local development; configure OVERPASS_USER_AGENT with contact info)",
+)
+OVERPASS_MIN_INTERVAL_SEC = float(os.getenv("OVERPASS_MIN_INTERVAL_SEC", "1.0"))
+_OVERPASS_LOCK = threading.Lock()
+_OVERPASS_LAST_REQUEST_AT = 0.0
+
+
+class OverpassHTTPStatusError(RuntimeError):
+    def __init__(self, status_code: int, body: bytes = b""):
+        self.status_code = status_code
+        self.body = body
+        super().__init__(f"Overpass returned HTTP {status_code}")
+
+
+class IdentifiedOverpass(overpy.Overpass):
+    """
+    Overpass client that uses HTTPS, sends an identifying User-Agent, and
+    serializes requests to avoid parallel load on the public endpoint.
+    """
+
+    def query(self, query):
+        if not isinstance(query, bytes):
+            query = query.encode("utf-8")
+
+        request = Request(
+            self.url,
+            data=query,
+            headers={
+                "User-Agent": OVERPASS_USER_AGENT,
+                "Content-Type": "text/plain; charset=utf-8",
+                "Accept": "application/json, application/osm3s+xml;q=0.9, */*;q=0.1",
+            },
+        )
+
+        global _OVERPASS_LAST_REQUEST_AT
+        with _OVERPASS_LOCK:
+            wait_sec = OVERPASS_MIN_INTERVAL_SEC - (time.monotonic() - _OVERPASS_LAST_REQUEST_AT)
+            if wait_sec > 0:
+                time.sleep(wait_sec)
+
+            try:
+                f = urlopen(request)
+            except HTTPError as exc:
+                f = exc
+            finally:
+                _OVERPASS_LAST_REQUEST_AT = time.monotonic()
+
+            response = f.read(self.read_chunk_size)
+            while True:
+                data = f.read(self.read_chunk_size)
+                if len(data) == 0:
+                    break
+                response = response + data
+            f.close()
+
+        if f.code == 200:
+            content_type = f.getheader("Content-Type")
+            if content_type == "application/json":
+                return self.parse_json(response)
+            if content_type == "application/osm3s+xml":
+                return self.parse_xml(response)
+            raise overpy.exception.OverpassUnknownContentType(content_type)
+
+        if f.code == 400:
+            msgs: List[str] = []
+            for msg_raw in self._regex_extract_error_msg.finditer(response):
+                msg_clean_bytes = self._regex_remove_tag.sub(b"", msg_raw.group("msg"))
+                try:
+                    msg = msg_clean_bytes.decode("utf-8")
+                except UnicodeDecodeError:
+                    msg = repr(msg_clean_bytes)
+                msgs.append(msg)
+            raise overpy.exception.OverpassBadRequest(query, msgs=msgs)
+
+        if f.code == 429:
+            raise overpy.exception.OverpassTooManyRequests()
+
+        if f.code == 504:
+            raise overpy.exception.OverpassGatewayTimeout()
+
+        raise OverpassHTTPStatusError(f.code, response)
+
+
+def make_overpass_api() -> overpy.Overpass:
+    return IdentifiedOverpass(url=OVERPASS_URL)
 
 
 def _run_with_retry(func: Callable[[], overpy.Result], *, timeout_sec: float = 60.0, delay: float = 5.0):
@@ -20,6 +113,11 @@ def _run_with_retry(func: Callable[[], overpy.Result], *, timeout_sec: float = 6
         attempt += 1
         try:
             return func()
+        except (overpy.exception.OverpassBadRequest, OverpassHTTPStatusError) as exc:
+            if isinstance(exc, OverpassHTTPStatusError) and exc.status_code not in {429, 504}:
+                raise
+            last_exc = exc
+            break
         except Exception as exc:
             last_exc = exc
             remaining = max(0.0, deadline - time.monotonic())
@@ -41,7 +139,7 @@ def overpass_query_interstate_bbox(
     Query Overpass API for motorway/motorway_link ways matching the route regex within a bbox.
     """
     print("interstate regex", interstate_regex)
-    api = overpy.Overpass()
+    api = make_overpass_api()
 
     min_lat = min(seg_start_lat, seg_end_lat) - buffer
     max_lat = max(seg_start_lat, seg_end_lat) + buffer
@@ -70,7 +168,7 @@ def overpass_query_snapping_bbox(
     """
     Query Overpass API for all highway-tagged ways within a bbox.
     """
-    api = overpy.Overpass()
+    api = make_overpass_api()
 
     min_lat = min(seg_start_lat, seg_end_lat) - buffer
     max_lat = max(seg_start_lat, seg_end_lat) + buffer
@@ -99,7 +197,7 @@ def overpass_query_motorway_bbox(
     """
     Query Overpass API for all motorway/motorway_link ways within a bbox.
     """
-    api = overpy.Overpass()
+    api = make_overpass_api()
 
     min_lat = min(seg_start_lat, seg_end_lat) - buffer
     max_lat = max(seg_start_lat, seg_end_lat) + buffer
@@ -128,7 +226,7 @@ def overpass_query_highway_bbox(
     """
     Query Overpass API for motorway, motorway_link, and primary ways within a bbox.
     """
-    api = overpy.Overpass()
+    api = make_overpass_api()
 
     min_lat = min(seg_start_lat, seg_end_lat) - buffer
     max_lat = max(seg_start_lat, seg_end_lat) + buffer
@@ -199,7 +297,7 @@ def fetch_corridor_segment_with_ramps(
     """
     Fetch mainline ways plus any connected ways/nodes.
     """
-    api = overpy.Overpass()
+    api = make_overpass_api()
     way_ids = list(dict.fromkeys(way_ids))
     print(f"Fetching {len(way_ids)} ways for corridor...")
 
