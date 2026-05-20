@@ -1,4 +1,4 @@
-# osm2macrosim
+# OpenTrafficWrangler
 
 This repository is a freeway network extraction and detector-stationing workspace. The current codebase is centered on:
 
@@ -8,6 +8,11 @@ This repository is a freeway network extraction and detector-stationing workspac
 - and supporting PeMS preprocessing and corridor filtering work under `pems/`.
 
 It does not currently contain the broader PeMS calibration / METANET package structure described in older versions of this README.
+
+## Demo Video - Freeway Network Extraction and Validation
+Hover on the image below for a tool demo.
+[![Demo video](frontend/thumbnail.png)](https://github.com/drewmiller-mit/OpenTrafficWrangler/issues/2#issue-4378399374)
+
 
 ## Repo Layout
 
